@@ -168,9 +168,9 @@ The scanner SHALL post a fatal error that names the path when a root is not abso
 
 ### Requirement: Directory discovery signals completion
 
-The scanner SHALL treat roots posted through the well-known root directory source as its input. After that source closes and every root posted through it has been processed, the scanner SHALL close each of its output sources, including the one for fatal errors.
+The `internal/fact` package SHALL define a well-known source-name constant for each directory fact type. The scanner SHALL treat roots posted through the well-known root directory source as its input and publish each directory output through the source named by its corresponding constant. After the root source closes and every root posted through it has been processed, the scanner SHALL close each of its output sources, including the one for fatal errors.
 
 #### Scenario: Consumers observe completion
 
 - **WHEN** the root directory source is closed after roots are posted
-- **THEN** consumers of every directory fact type observe the scanner's completion boundary after all of its facts for those roots
+- **THEN** consumers of every scanner output fact type, including fatal errors, observe its completion boundary after all of its facts for those roots

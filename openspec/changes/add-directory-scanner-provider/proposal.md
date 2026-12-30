@@ -8,7 +8,8 @@ gocus analyses a Go codebase by having independent providers post facts to a sha
 
 - Add a shared `internal/fact` package holding the directory facts (`RootDirectory`, `GitDirectory`, `ModuleDirectory`, `PackageDirectory`, `TestdataDirectory`, `RecordingDirectory`). Each fact is just a fully qualified folder path.
 - Add a shared `fact.FatalError` fact (provider name and message) that any provider posts when it cannot produce a faithful result. A later provider will react to it by shutting down.
-- Add a well-known source name for `RootDirectory` facts, so providers can tell when all roots have been posted.
+- Define well-known source-name constants in `internal/fact` for all directory and fatal-error fact types, so consumers can subscribe to their producers' completion boundaries.
+
 - Add the `internal/providers/directoryscanner` provider, exposed as `directoryscanner.Register(board)`. It joins the blackboard as a participant, scans up from each root for the closest Git and module directories, and scans down from each root for module, package, `testdata` and `recordings` folders.
 - Add a strict godog acceptance suite that runs the scanner against the gocus checkout itself, and gomega unit tests for edge cases on small temporary trees.
 - Commit a `recordings/` fixture folder beside the feature files so the acceptance suite can check `RecordingDirectory` discovery.

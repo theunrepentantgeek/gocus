@@ -19,7 +19,9 @@ There is no Go code in the repository yet. Providers work together through `gith
 
 ### Facts live in `internal/fact`
 
-Each directory fact is its own struct with a single `Path string` field (`fact.RootDirectory`, `fact.GitDirectory`, `fact.ModuleDirectory`, `fact.PackageDirectory`, `fact.TestdataDirectory`, `fact.RecordingDirectory`). `fact.FatalError{Provider, Message string}` is shared. `fact.RootDirectorySource` is a string constant naming the source that roots must be posted through.
+Each directory fact is its own struct with a single `Path string` field (`fact.RootDirectory`, `fact.GitDirectory`, `fact.ModuleDirectory`, `fact.PackageDirectory`, `fact.TestdataDirectory`, `fact.RecordingDirectory`). `fact.FatalError{Provider, Message string}` is shared. Source-name constants in `fact` identify the source for each type: `RootDirectorySource`, `GitDirectorySource`, `ModuleDirectorySource`, `PackageDirectorySource`, `TestdataDirectorySource`, `RecordingDirectorySource` and `FatalErrorSource`.
+
+The scanner's output constants have the value `directoryscanner`; source names are scoped to a fact type. `FatalErrorSource` identifies the scanner's fatal-error source, not a source shared by all providers. Future producers of `FatalError` need distinct source names and constants.
 
 - *Why a shared package:* putting facts in provider packages would make every consumer import the provider that produces them, which couples providers to each other. The name `fact` makes call sites read naturally, e.g. `fact.PackageDirectory`.
 - *Why path only:* owner fields would make the scanner decide ownership questions (e.g. nested modules) that no consumer needs yet. Adding a field later is cheap.
@@ -27,7 +29,7 @@ Each directory fact is its own struct with a single `Path string` field (`fact.R
 
 ### `directoryscanner.Register(board *blackboard.Blackboard) error`
 
-`Register` opens one output source for each fact type it posts (five directory types plus `FatalError`), all named `directoryscanner`, and subscribes to `fact.RootDirectory` with `WhenAllSourcesComplete(..., fact.RootDirectorySource)`. The completion callback closes all output sources and cancels the subscription. The only result is an error if a source can't be opened, wrapped with `eris`.
+`Register` opens one output source for each fact type it posts (five directory types plus `FatalError`), using the corresponding `fact` source-name constant, and subscribes to `fact.RootDirectory` with `WhenAllSourcesComplete(..., fact.RootDirectorySource)`. The completion callback closes all output sources and cancels the subscription. The only result is an error if a source can't be opened, wrapped with `eris`.
 
 - *Why no returned handles:* the scanner takes part in the run but doesn't control it, so whoever runs the board has nothing to manage on the scanner's behalf.
 - *Why a well-known source name:* blackboard can't report "no open sources remain". A shared constant gives an explicit, documented contract. The alternatives (close at the first boundary, or never close) would either lose roots or leave downstream consumers unable to tell when directory facts are complete.
@@ -60,9 +62,9 @@ The exclusion rules apply only to subfolders, never to the root itself. If any r
 `internal/providers/directoryscanner/acceptance_test.go` runs a strict godog suite (`Strict: true`) over `testdata/features/*.feature`. The driver finds the gocus root by walking up from the test's working directory to the first `.git`. Feature text uses paths relative to that root, which the driver turns into absolute paths. For each scenario the driver:
 
 1. creates a new board and calls `Register`;
-2. subscribes to every output type, waiting on `directoryscanner` completion;
+2. subscribes to every output type, waiting on its well-known source's completion;
 3. opens `fact.RootDirectorySource`, posts the roots, and closes it;
-4. waits for completion with a timeout, then queries the board for assertions.
+4. waits for every output's completion boundary, then queries the board for assertions.
 
 Steps check membership and uniqueness, never exact sets, because godogext has no tables and the repository will keep growing. Example method:
 `ThenAFolderIsReportedAsPackageDirectory(path string)` becomes `Then folder "internal/fact" is reported as package directory`.
@@ -77,6 +79,6 @@ A committed `internal/providers/directoryscanner/recordings/.gitkeep` sits besid
 
 - [Acceptance results change as the repository changes] → Assertions cover only stable, intentional paths (`internal/fact`, the scanner package and its `testdata`/`recordings`) plus not-found checks for folders like `openspec` and `.git`.
 - [Generated or tool folders such as `tools/` or `out/` gain `.go` files] → They would be reported as packages, which is accurate. Tests don't assert their absence.
-- [A leaked or never-closed root source stops completion] → This is documented on `fact.RootDirectorySource`. The acceptance driver waits with a timeout and fails with a clear diagnostic.
+- [A leaked or never-closed root source stops completion] → The source owner must close it; this contract is documented on `fact.RootDirectorySource`.
 - [Partial facts posted before an unreadable folder is found] → Accepted, because facts are immutable and the accompanying `FatalError` marks the run as untrustworthy.
 - [Very large trees scan serially] → Acceptable for now. Parallelism can be added later without changing the specs.
