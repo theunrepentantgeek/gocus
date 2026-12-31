@@ -15,8 +15,11 @@ export PATH="$TOOL_DEST:$PATH"
 SHELL="${SHELL:-/bin/bash}"
 
 if [[ ${1:-} == "-c" ]]; then
-	"$SHELL" "$@"
-	exit
+	if (( $# > 2 )); then
+		shift
+		exec "$@"
+	fi
+	exec "$SHELL" "$@"
 fi
 
 echo "Entering $SHELL with expanded PATH (use 'exit' to quit)."
