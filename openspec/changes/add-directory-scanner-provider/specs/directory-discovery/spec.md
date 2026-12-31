@@ -34,14 +34,14 @@ For each root, the scanner SHALL report the closest folder at or above the root 
 - **WHEN** the closest folder with a `.git` entry has `.git` as a file
 - **THEN** that folder is reported as the Git directory
 
-### Requirement: Closest module directory is discovered
+### Requirement: Modules on the upward path are discovered
 
-For each root, the scanner SHALL report the closest folder at or above the root, and not above the Git directory, that contains `go.mod` as a module directory.
+For each root, the scanner SHALL report every folder from the root up to and including the closest Git directory that contains `go.mod` as a module directory. It SHALL NOT assess folders above that Git directory.
 
 #### Scenario: Root inside a nested module
 
 - **WHEN** a root lies inside a module that is nested inside another module in the same repository
-- **THEN** only the nested module's folder is reported as the closest module directory
+- **THEN** both the nested module and its containing module are reported
 
 #### Scenario: go.mod above the Git directory is ignored
 
@@ -81,6 +81,21 @@ The scanner SHALL recursively scan each root and its subfolders. It SHALL report
 
 - **WHEN** a folder contains no `.go` files and no `go.mod`
 - **THEN** it is not reported, but its subfolders are still scanned
+
+### Requirement: Every assessed directory publishes all applicable facts
+
+The scanner SHALL assess directories both on the upward path and during recursive scanning. For every assessed directory it SHALL publish each applicable Git, module and package directory fact, and applicable direct-child testdata and recording facts.
+
+#### Scenario: Package on the upward path
+
+- **WHEN** a directory above a root and at or below its Git directory contains `.go` files
+- **THEN** the directory is reported as a package directory
+- **AND** its direct testdata and recordings directories are reported when present
+
+#### Scenario: Git directory is also a module and package
+
+- **WHEN** the Git directory contains both `go.mod` and `.go` files
+- **THEN** it is reported as a Git, module and package directory
 
 ### Requirement: Testdata and recordings folders are discovered
 
@@ -136,6 +151,16 @@ The scanner SHALL post each distinct directory fact at most once, even when root
 
 - **WHEN** both a folder and one of its subfolders are posted as roots
 - **THEN** each discovered directory is reported exactly once
+
+### Requirement: Assessment and child traversal are each performed once
+
+For each directory, the scanner SHALL assess its type at most once and scan its children at most once across all roots. An upward assessment SHALL NOT prevent a later root from scanning that directory's children.
+
+#### Scenario: Parent root follows child root
+
+- **WHEN** a child root is followed by its containing directory as another root
+- **THEN** the containing directory's other children are scanned
+- **AND** previously assessed directories are not assessed again
 
 ### Requirement: Invalid roots and unreadable folders are fatal
 

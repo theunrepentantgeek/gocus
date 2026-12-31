@@ -35,19 +35,29 @@ The scanner's output constants have the value `directoryscanner`; source names a
 - *Why a well-known source name:* blackboard can't report "no open sources remain". A shared constant gives an explicit, documented contract. The alternatives (close at the first boundary, or never close) would either lose roots or leave downstream consumers unable to tell when directory facts are complete.
 - Callers must call `Register` before opening `fact.RootDirectorySource`. That matches the coding standard of registering consumers before publishing, although blackboard's replay would also tolerate late registration.
 
-### Deduplication without locks
+### Avoiding repeated directory scans
 
-Each subscription callback runs serially on its own goroutine, so per-type "already posted" sets live in the provider's closure with no locking. Uniqueness holds across overlapping roots and duplicate root posts.
+Each subscription callback runs serially on its own goroutine, so a single
+provider-local map keyed by directory path needs no locking. It distinguishes
+type assessment from scanning children: an upward assessment does not prevent
+a later root from scanning that directory's children. Assessment records the
+Git and module marker results used by subsequent upward scans and publishes
+all applicable facts once.
 
 ### Upward scan
 
-Start at the cleaned root, check for a `.git` entry with `os.Lstat` (a folder or a file), and move up with `filepath.Dir` until `/`. Record the closest `go.mod` seen on the way up, which can be no higher than the Git directory. If there's no Git directory, or no module at or below it, post a `FatalError`. This uses plain filesystem calls rather than `go-git` or `go env GOMOD`, because the rules are simple path checks and running external tools would add slowness and failure modes.
+Start at the cleaned root and assess each directory, moving up with
+`filepath.Dir` until the first `.git` file or directory. Publish all
+applicable facts for each assessed directory, including every module up to
+that Git boundary. If there's no Git directory, or no module at or below it,
+post a `FatalError`. This uses plain filesystem calls rather than `go-git` or
+`go env GOMOD`.
 
 ### Downward scan
 
 This is a recursive walk with `os.ReadDir`, not `filepath.WalkDir`, because classifying a folder's children needs that folder's own package status first:
 
-1. Read the folder's entries. If any regular file ends in `.go`, the folder is a package. A `go.mod` file makes it a module.
+1. If not previously assessed, read the folder's entries and publish all applicable directory facts. If any regular file ends in `.go`, the folder is a package. A `go.mod` file makes it a module.
 2. Then look at each child directory entry:
    - Skip symlinks. `DirEntry.Type()` reports `ModeSymlink` for these.
    - Skip `.git`, names starting with `.` or `_`, and `vendor`.
@@ -55,7 +65,12 @@ This is a recursive walk with `os.ReadDir`, not `filepath.WalkDir`, because clas
    - If the current folder is a package, report a child named `testdata` or `recordings` and don't descend into it.
    - Otherwise, descend.
 
-The exclusion rules apply only to subfolders, never to the root itself. If any read fails, report a `FatalError` naming that folder and abandon the rest of that root. Facts already posted for that root remain, because published facts are immutable. The `FatalError` tells consumers the picture is incomplete.
+The exclusion rules apply only to subfolders, never to the root itself. A later
+downward walk can scan the children of an ancestor assessed earlier on the
+upward path without assessing it again. If any read fails, report a
+`FatalError` naming that folder and abandon the rest of that root. Facts
+already posted remain; the `FatalError` tells consumers the picture is
+incomplete.
 
 ### Acceptance suite against the gocus checkout
 
